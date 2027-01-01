@@ -24,7 +24,7 @@ class wCQR(CQER.CQR):
         """
         # TODO(error/warning handling): Check the configuration of the model exist
         super().__init__(y, x, tau, z, cet, fun, rts)
-        self.w = tools.trans_list(tools.to_1d_list(w))
+        self.w = tools.validate_weights(w, self.y)
 
         self.__model__.objective.deactivate()
         self.__model__.weighted_objective = Objective(
@@ -57,7 +57,7 @@ class wCER(CQER.CQR):
             rts (String, optional): RTS_VRS (variable returns to scale) or RTS_CRS (constant returns to scale). Defaults to RTS_VRS.
         """
         super().__init__(y, x, tau, z, cet, fun, rts)
-        self.w = tools.trans_list(tools.to_1d_list(w))
+        self.w = tools.validate_weights(w, self.y)
 
         self.__model__.objective.deactivate()
         self.__model__.weighted_squared_objective = Objective(

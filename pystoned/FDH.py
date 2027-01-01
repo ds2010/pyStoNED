@@ -1,9 +1,9 @@
 # import dependencies
 from pyomo.environ import ConcreteModel, Set, Var, Objective, minimize, maximize, Constraint, Binary
 import numpy as np
-import pandas as pd
 from .constant import CET_ADDI, ORIENT_IO, ORIENT_OO, OPT_DEFAULT, OPT_LOCAL
 from .utils import tools
+from .utils._arrays import variable_array
 
 
 class FDH:
@@ -22,9 +22,9 @@ class FDH:
         """
         # TODO(error/warning handling): Check the configuration of the model exist
         self.y, self.x = tools.assert_valid_mupltiple_y_data(y, x)
-        self.orient = orient
+        self.orient = tools.validate_orientation(orient)
 
-        if type(yref) != type(None):
+        if yref is not None or xref is not None:
             self.yref, self.xref = tools.assert_valid_reference_data(
                 self.y, self.x, yref, xref)
         else:
@@ -103,9 +103,7 @@ class FDH:
             email (string): The email address for remote optimization. It will optimize locally if OPT_LOCAL is given.
             solver (string): The solver chosen for optimization. It will optimize with default solver if OPT_DEFAULT is given.
         """
-        # TODO(error/warning handling): Check problem status after optimization
-        self.problem_status, self.optimization_status = tools.optimize_model(
-            self.__model__, email, CET_ADDI, solver)
+        tools.solve_model(self, email, CET_ADDI, solver)
 
     def display_status(self):
         """Display the status of problem"""
@@ -134,8 +132,4 @@ class FDH:
     def get_lamda(self):
         """Return lamda value by array"""
         tools.assert_optimized(self.optimization_status)
-        lamda = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.lamda),
-                                                           list(self.__model__.lamda[:, :].value))])
-        lamda = pd.DataFrame(lamda, columns=['Name', 'Key', 'Value'])
-        lamda = lamda.pivot(index='Name', columns='Key', values='Value')
-        return lamda.to_numpy()
+        return variable_array(self.__model__.lamda)

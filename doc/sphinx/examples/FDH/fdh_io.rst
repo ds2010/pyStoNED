@@ -25,7 +25,7 @@ of observation :math:`i` is :math:`\phi^*_i`. The corresponding calculation proc
 
 
 Example: Intput oriented FDH  `[.ipynb] <https://colab.research.google.com/github/ds2010/pyStoNED/blob/master/notebooks/FDH_io.ipynb>`_
---------------------------------------------------------------------------------------------------------------------
+---------------------------------------------------------------------------------------------------------------------------------------
     
         .. code:: python
         

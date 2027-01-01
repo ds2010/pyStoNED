@@ -2,9 +2,11 @@
 from re import compile
 from os import environ
 import numpy as np
-from pyomo.opt import SolverFactory, SolverManagerFactory, check_available_solvers
+from pyomo.opt import (SolverFactory, SolverManagerFactory, assert_optimal_termination,
+                       check_available_solvers, check_optimal_termination)
 
-from ..constant import CET_ADDI, CET_MULT, CET_Model_Categories, OPT_LOCAL, OPT_DEFAULT, RTS_CRS
+from ..constant import (CET_ADDI, CET_MULT, CET_Model_Categories, FUN_Categories,
+                        OPT_LOCAL, OPT_DEFAULT, ORIENT_Categories, RTS_CRS, RTS_VRS)
 __email_re = compile(r'([^@]+@[^@]+\.[a-zA-Z0-9]+)$')
 
 def get_remote_solvers():
@@ -54,9 +56,10 @@ def optimize_model(model, email, cet, solver=OPT_DEFAULT):
         solver_instance = SolverFactory(solver)
         print("Estimating the {} locally with {} solver.".format(
             CET_Model_Categories[cet], solver), flush=True)
-        return solver_instance.solve(model, tee=True), 1
+        result = solver_instance.solve(model, tee=True)
+        return result, int(check_optimal_termination(result))
     else:
-        if solver is OPT_DEFAULT and cet is CET_ADDI:
+        if solver is OPT_DEFAULT and cet == CET_ADDI:
             solvers = ["mosek"]
         elif solver is OPT_DEFAULT and cet == CET_MULT:
             solvers = ["knitro"]
@@ -66,7 +69,7 @@ def optimize_model(model, email, cet, solver=OPT_DEFAULT):
             model, optimization_status = __try_remote_solver(
                 model, cet, solver)
             if optimization_status == 1:
-                return model, optimization_status
+                return model, int(check_optimal_termination(model))
         raise Exception("Remote solvers are temporarily not available.")
 
 
@@ -76,15 +79,27 @@ def __try_remote_solver(model, cet, solver):
         print("Estimating the {} remotely with {} solver.".format(
             CET_Model_Categories[cet], solver), flush=True)
         return solver_instance.solve(model, tee=True, opt=solver), 1
-    except:
+    except Exception:
         print("Remote {} solver is not available now.".format(solver))
         return model, 0
 
 
+def solve_model(estimator, email, cet, solver):
+    """Keep the raw result for diagnostics and invalidate stale solutions on retry."""
+    estimator.optimization_status, estimator.problem_status = 0, 0
+    estimator.problem_status, _ = optimize_model(estimator.__model__, email, cet, solver)
+    assert_optimal_termination(estimator.problem_status)
+    estimator.optimization_status = 1
+
+
 def trans_list(li):
-    if type(li) == list:
+    if isinstance(li, list):
         return li
-    return li.tolist()
+    if hasattr(li, "to_numpy"):
+        li = li.to_numpy()
+    if hasattr(li, "tolist"):
+        return li.tolist()
+    return np.asarray(li).tolist()
 
 
 def to_1d_list(li):
@@ -107,128 +122,117 @@ def to_2d_list(li):
     return li
 
 
+def _matrix(data, name):
+    """Accept one column or a rectangular table, preserving row order."""
+    values = trans_list(data)
+    arr = np.asarray(values)
+    if arr.ndim not in (1, 2) or not arr.size:
+        raise ValueError(f"{name} must be a nonempty vector or matrix.")
+    if arr.dtype.kind not in "biuf" or not np.isfinite(arr).all():
+        raise ValueError(f"{name} must contain only finite values.")
+    if arr.ndim == 1:
+        return [[value] for value in values]
+    return [list(row) for row in values]
+
+
+def as_vector(data, name):
+    if np.isscalar(data):
+        data = [data]
+    rows = _matrix(data, name)
+    if len(rows[0]) != 1:
+        raise ValueError(f"{name} must have a single column.")
+    return [row[0] for row in rows]
+
+
+def _check_rows(a, b, names):
+    if len(a) != len(b):
+        raise ValueError(f"Number of DMUs must be the same in {names}.")
+
+
 def assert_valid_basic_data(y, x, z=None):
-    y = trans_list(y)
-    x = trans_list(x)
-
-    y = to_1d_list(y)
-    x = to_2d_list(x)
-
-    y_shape = np.asarray(y).shape
-    x_shape = np.asarray(x).shape
-
-    if len(y_shape) == 2 and y_shape[1] != 1:
-        raise ValueError(
-            "The multidimensional output data is supported by direciontal based models.")
-
-    if y_shape[0] != x_shape[0]:
-        raise ValueError(
-            "Number of DMUs must be the same in x and y.")
-
-    if type(z) != type(None):
-        z = trans_list(z)
-        z = to_2d_list(z)
-        z_shape = np.asarray(z).shape
-        if y_shape[0] != z_shape[0]:
-            raise ValueError(
-                "Number of DMUs must be the same in y and z.")
-
-    return y, x, z
+    y, x, z = assert_valid_mupltiple_x_y_data(y, x, z)
+    if len(y[0]) != 1:
+        raise ValueError("Select a single y column or use a multiple-output model.")
+    return [row[0] for row in y], x, z
 
 
 def assert_valid_mupltiple_y_data(y, x):
-    y = trans_list(y)
-    x = trans_list(x)
-
-    y = to_2d_list(y)
-    x = to_2d_list(x)
-
-    y_shape = np.asarray(y).shape
-    x_shape = np.asarray(x).shape
-
-    if y_shape[0] != x_shape[0]:
-        raise ValueError(
-            "Number of DMUs must be the same in x and y.")
+    y, x = _matrix(y, "y"), _matrix(x, "x")
+    _check_rows(y, x, "x and y")
     return y, x
 
 
 def assert_valid_reference_data(y, x, yref, xref):
-    yref = trans_list(yref)
-    xref = trans_list(xref)
-
-    yref = to_2d_list(yref)
-    xref = to_2d_list(xref)
-
-    yref_shape = np.asarray(yref).shape
-    xref_shape = np.asarray(xref).shape
-
-    if yref_shape[0] != xref_shape[0]:
-        raise ValueError(
-            "Number of DMUs must be the same in xref and yref.")
-    if yref_shape[1] != np.asarray(y).shape[1]:
-        raise ValueError(
-            "Number of outputs must be the same in y and yref.")
-    if xref_shape[1] != np.asarray(x).shape[1]:
-        raise ValueError(
-            "Number of inputs must be the same in x and xref.")
+    if yref is None or xref is None:
+        raise ValueError("Supply both yref and xref.")
+    yref, xref = _matrix(yref, "yref"), _matrix(xref, "xref")
+    _check_rows(yref, xref, "xref and yref")
+    if len(yref[0]) != len(y[0]):
+        raise ValueError("Number of outputs must be the same in y and yref.")
+    if len(xref[0]) != len(x[0]):
+        raise ValueError("Number of inputs must be the same in x and xref.")
     return yref, xref
 
 
 def assert_valid_reference_data_with_bad_outputs(y, x, b, yref, xref, bref):
     yref, xref = assert_valid_reference_data(y, x, yref, xref)
-
-    if type(b) == type(None):
-        return yref, xref, None
-
-    bref = to_2d_list(bref)
-    bref_shape = np.asarray(bref).shape
-
-    if bref_shape[0] != np.asarray(yref).shape[0]:
-        raise ValueError(
-            "Number of DMUs must be the same in yref and bref.")
-    if bref_shape[1] != np.asarray(b).shape[1]:
-        raise ValueError(
-            "Number of undesirable outputs must be the same in b and bref.")
-
+    if (b is None) != (bref is None):
+        raise ValueError("For an external reference set, supply both b and bref or neither.")
+    if b is not None:
+        bref = _matrix(bref, "bref")
+        _check_rows(yref, bref, "yref and bref")
+        if len(bref[0]) != len(b[0]):
+            raise ValueError("Number of undesirable outputs must be the same in b and bref.")
     return yref, xref, bref
 
 
 def assert_valid_direciontal_data(y, x, b=None, gy=[1], gx=[1], gb=None):
-    y = trans_list(y)
-    x = trans_list(x)
-
-    y = to_2d_list(y)
-    x = to_2d_list(x)
-
-    gy = to_1d_list(gy)
-    gx = to_1d_list(gx)
-
-    y_shape = np.asarray(y).shape
-    x_shape = np.asarray(x).shape
-
-    if y_shape[0] != x_shape[0]:
-        raise ValueError(
-            "Number of DMUs must be the same in x and y.")
-
-    if y_shape[1] != len(gy):
+    y, x = assert_valid_mupltiple_y_data(y, x)
+    gy, gx = as_vector(gy, "gy"), as_vector(gx, "gx")
+    if len(y[0]) != len(gy):
         raise ValueError("Number of outputs must be the same in y and gy.")
-
-    if x_shape[1] != len(gx):
+    if len(x[0]) != len(gx):
         raise ValueError("Number of inputs must be the same in x and gx.")
-
-    if type(b) != type(None):
-        b = trans_list(b)
-        b = to_2d_list(b)
-        gb = to_1d_list(gb)
-        b_shape = np.asarray(b).shape
-        if b_shape[0] != b_shape[0]:
-            raise ValueError(
-                "Number of DMUs must be the same in y and b.")
-        if b_shape[1] != len(gb):
-            raise ValueError(
-                "Number of undesirable outputs must be the same in b and gb.")
-
+    if b is not None:
+        b, gb = _matrix(b, "b"), as_vector(gb, "gb")
+        _check_rows(y, b, "y and b")
+        if len(b[0]) != len(gb):
+            raise ValueError("Number of undesirable outputs must be the same in b and gb.")
+    elif gb is not None:
+        raise ValueError("gb requires undesirable outputs b.")
     return y, x, b, gy, gx, gb
+
+
+def validate_weights(w, y):
+    w = as_vector(w, "w")
+    _check_rows(w, y, "w and y")
+    if any(value < 0 for value in w) or not any(w):
+        raise ValueError("Weights must be nonnegative with at least one positive value.")
+    return w
+
+
+def validate_tau(tau):
+    if not isinstance(tau, (int, float, np.integer, np.floating)) or not 0 <= tau <= 1:
+        raise ValueError("tau must be a scalar between 0 and 1.")
+    return tau
+
+
+def validate_orientation(orient):
+    if orient not in ORIENT_Categories:
+        raise ValueError("orient must be 'io' or 'oo'.")
+    return orient
+
+
+def validate_frontier(fun):
+    if fun not in FUN_Categories:
+        raise ValueError("fun must be 'prod' or 'cost'.")
+    return fun
+
+
+def validate_rts(rts):
+    if rts not in (RTS_CRS, RTS_VRS):
+        raise ValueError("rts must be 'crs' or 'vrs'.")
+    return rts
 
 
 def assert_optimized(optimization_status):
@@ -267,61 +271,15 @@ def assert_solver_available_locally(solver):
 
 
 def assert_valid_wp_data(y, x, b, z=None):
-    y = trans_list(y)
-    x = trans_list(x)
-    b = trans_list(b)
-
-    y = to_1d_list(y)
-    x = to_2d_list(x)
-    b = to_2d_list(b)
-
-    y_shape = np.asarray(y).shape
-    x_shape = np.asarray(x).shape
-    b_shape = np.asarray(b).shape
-
-    if len(y_shape) == 2 and y_shape[1] != 1:
-        raise ValueError(
-            "The multidimensional output data is supported by direciontal based models.")
-
-    if y_shape[0] != x_shape[0]:
-        raise ValueError(
-            "Number of DMUs must be the same in x and y.")
-
-    if x_shape[0] != b_shape[0]:
-        raise ValueError(
-            "Number of DMUs must be the same in x and b.")
-
-    if type(z) != type(None):
-        z = trans_list(z)
-        z = to_2d_list(z)
-        z_shape = np.asarray(z).shape
-        if y_shape[0] != z_shape[0]:
-            raise ValueError(
-                "Number of DMUs must be the same in y and z.")
-
+    y, x, z = assert_valid_basic_data(y, x, z)
+    b = _matrix(b, "b")
+    _check_rows(x, b, "x and b")
     return y, x, b, z
 
 
 def assert_valid_mupltiple_x_y_data(y, x, z=None):
-    y = trans_list(y)
-    x = trans_list(x)
-
-    y = to_2d_list(y)
-    x = to_2d_list(x)
-
-    y_shape = np.asarray(y).shape
-    x_shape = np.asarray(x).shape
-
-    if y_shape[0] != x_shape[0]:
-        raise ValueError(
-            "Number of DMUs must be the same in x and y.")
-
-    if type(z) != type(None):
-        z = trans_list(z)
-        z = to_2d_list(z)
-        z_shape = np.asarray(z).shape
-        if y_shape[0] != z_shape[0]:
-            raise ValueError(
-                "Number of DMUs must be the same in y and z.")
-
+    y, x = assert_valid_mupltiple_y_data(y, x)
+    if z is not None:
+        z = _matrix(z, "z")
+        _check_rows(y, z, "y and z")
     return y, x, z

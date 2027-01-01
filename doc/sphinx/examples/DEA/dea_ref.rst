@@ -9,13 +9,14 @@ However, by default, all DMUs serve both as benchmarks and evaluated units.
 
 
 Example: DEA with reference DMUs `[.ipynb] <https://colab.research.google.com/github/ds2010/pyStoNED/blob/master/notebooks/DEA_changeReferenceSet.ipynb>`_
-------------------------------------------------------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------------------------------------------------------------------------
 
 In the following code, we present how to evaluate the DMUs based on the any given reference set:
 
 .. code:: python
 
     # import packages
+    import numpy as np
     from pystoned import DEA
     from pystoned.constant import RTS_VRS, ORIENT_OO, OPT_LOCAL
     

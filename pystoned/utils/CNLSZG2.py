@@ -2,8 +2,8 @@
 from pyomo.environ import ConcreteModel, Set, Var, Objective, minimize, Constraint, log
 from pyomo.core.expr.numvalue import NumericValue
 import numpy as np
-import pandas as pd
 from ..constant import CET_ADDI, CET_MULT, FUN_PROD, FUN_COST, RTS_CRS, RTS_VRS, OPT_DEFAULT, OPT_LOCAL
+from ._arrays import variable_array
 from .tools import optimize_model, trans_list, to_2d_list
 
 
@@ -291,6 +291,7 @@ class CNLSZG2:
                                               for j in model.J))
                     return Constraint.Skip
 
+                return sweet_rule2
         elif self.cet == CET_MULT:
             if self.rts == RTS_VRS:
 
@@ -330,8 +331,4 @@ class CNLSZG2:
         """Return beta value by array"""
         if self.optimization_status == 0:
             self.optimize()
-        beta = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.beta),
-                                                          list(self.__model__.beta[:, :].value))])
-        beta = pd.DataFrame(beta, columns=['Name', 'Key', 'Value'])
-        beta = beta.pivot(index='Name', columns='Key', values='Value')
-        return beta.to_numpy()
+        return variable_array(self.__model__.beta)

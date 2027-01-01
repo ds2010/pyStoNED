@@ -3,11 +3,12 @@ Inner Functions
 ==================================
 
 ++++++++++++++++++++++++++++++++++++
-Genetic algorithms related models
+Group constraint generation models
 ++++++++++++++++++++++++++++++++++++
 .. toctree::
    :maxdepth: 1
 
+   _g
    CNLSG1
    CNLSG2
    CNLSZG1
@@ -25,6 +26,7 @@ Sweet spot function/Interpolation
    
    interpolation
    sweet
+   unihyper
 
 ++++++++++++
 Tools
@@ -32,4 +34,5 @@ Tools
 .. toctree::
    :maxdepth: 1
 
+   _arrays
    tools

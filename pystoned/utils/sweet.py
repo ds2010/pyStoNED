@@ -22,14 +22,9 @@ def sweet(x):
     distance[np.diag_indices_from(distance)] = np.nan
 
     # calculate distance cut
-    distcut = np.asmatrix(np.nanpercentile(distance, 3, axis=0))
+    distcut = np.nanpercentile(distance, 3, axis=0)
 
     # find concavity constraint in sweet spot
     distance = np.where(np.isnan(distance), 0, distance)
-    cutactive = np.zeros((len(distance), len(distance)))
-    for i in range(len(distance)):
-        for j in range(len(distance)):
-            if distance[i, j] <= distcut[:, i]:
-                cutactive[i, j] = 1
-
-    return to_2d_list(trans_list(cutactive))
+    # Row i uses the percentile of column i, including ties at the cutoff.
+    return (distance <= distcut[:, None]).astype(float).tolist()

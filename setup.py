@@ -1,16 +1,17 @@
-from setuptools import setup, find_packages
+from setuptools import setup, find_namespace_packages
 
-with open('README.md') as readme_file:
+with open('README.md', encoding='utf-8') as readme_file:
     README = readme_file.read()
 
 setup_args = dict(
     name='pystoned',
-    version='0.7.5',
+    version='0.7.6',
+    python_requires='>=3.8',
     description='A Python Package for Convex Regression and Frontier Estimation',
     long_description_content_type="text/markdown",
     long_description=README,
-    license='GPLv3',
-    packages=find_packages(),
+    license='GPL-3.0-only',
+    packages=find_namespace_packages(include=['pystoned', 'pystoned.utils', 'pystoned.data']),
     author='Sheng Dai, Yu-Hsueh Fang, Chia-Yen Lee, Timo Kuosmanen',
     author_email='sheng.dai@zuel.edu.cn',
     keywords=['StoNED', 'CNLS', 'CER', 'CQR', 'Z-variables', 'CNLSG'],
@@ -22,10 +23,9 @@ setup_args = dict(
         'Development Status :: 5 - Production/Stable',
         'Intended Audience :: Science/Research',
         'Programming Language :: Python :: 3',
-        'License :: OSI Approved :: GNU General Public License v3 (GPLv3)',
         'Operating System :: OS Independent',
     ],
-    package_data={'pystoned': ['data/*.csv']},
+    package_data={'pystoned.data': ['*.csv']},
 )
 
 install_requires = [

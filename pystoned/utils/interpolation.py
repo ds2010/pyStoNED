@@ -30,6 +30,9 @@ def interpolation(alpha, beta, x, fun=FUN_PROD):
         def fun_est(x):
             return max(alpha + np.sum(beta[:, 0:d] * np.tile(x, (len(beta[:, 0:d]), 1)), axis=1))
 
+    else:
+        raise ValueError("fun must be 'prod' or 'cost'.")
+
     yhat = np.zeros((n, 1))
     for i in range(n):
         yhat[i, :] = fun_est(x[i, :])

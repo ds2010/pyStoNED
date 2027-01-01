@@ -24,7 +24,7 @@ sets i       "DMU's"  /1*89/
 
 
 Table data(i,j)
-$ Include "C:\Users\dais2\Dropbox (Aalto)\Finnish_electricity_firm.txt"
+$ Include "Finnish_electricity_firm.txt"
 ;
 
 alias(i,h)

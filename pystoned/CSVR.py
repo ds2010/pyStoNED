@@ -2,10 +2,10 @@
 from pyomo.environ import ConcreteModel, Set, Var, Objective, minimize, Constraint
 from pyomo.core.expr.numvalue import NumericValue
 import numpy as np
-import pandas as pd
 
 from .constant import CET_ADDI, FUN_PROD, FUN_COST, OPT_DEFAULT, OPT_LOCAL
 from .utils import tools, interpolation
+from .utils._arrays import variable_array
 
 
 class CSVR:
@@ -24,7 +24,7 @@ class CSVR:
         """
         # TODO(error/warning handling): Check the configuration of the model exist
         self.y, self.x, self.z = tools.assert_valid_basic_data(y, x, z=None)
-        self.epsilon, self.C, self.cet, self.fun = epsilon, C, CET_ADDI, fun
+        self.epsilon, self.C, self.cet, self.fun = epsilon, C, CET_ADDI, tools.validate_frontier(fun)
 
         # Initialize the CNLS model
         self.__model__ = ConcreteModel()
@@ -73,9 +73,7 @@ class CSVR:
             email (string): The email address for remote optimization. It will optimize locally if OPT_LOCAL is given.
             solver (string): The solver chosen for optimization. It will optimize with default solver if OPT_DEFAULT is given.
         """
-        # TODO(error/warning handling): Check problem status after optimization
-        self.problem_status, self.optimization_status = tools.optimize_model(
-            self.__model__, email, self.cet, solver)
+        tools.solve_model(self, email, self.cet, solver)
 
     def __objective_rule(self):
         """Return the proper objective function"""
@@ -125,7 +123,7 @@ class CSVR:
     def display_status(self):
         """Display the status of problem"""
         tools.assert_optimized(self.optimization_status)
-        print(self.display_status)
+        print(self.optimization_status)
 
     def display_alpha(self):
         """Display alpha value"""
@@ -150,11 +148,7 @@ class CSVR:
     def get_beta(self):
         """Return beta value by array"""
         tools.assert_optimized(self.optimization_status)
-        beta = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.beta),
-                                                          list(self.__model__.beta[:, :].value))])
-        beta = pd.DataFrame(beta, columns=['Name', 'Key', 'Value'])
-        beta = beta.pivot(index='Name', columns='Key', values='Value')
-        return beta.to_numpy()
+        return variable_array(self.__model__.beta)
 
     def get_predict(self, x_test):
         """Return the estimated function in testing sample"""

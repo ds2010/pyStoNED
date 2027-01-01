@@ -1,7 +1,7 @@
 # import dependencies
 from pyomo.environ import ConcreteModel, Set, Var, Objective, minimize, Constraint
 from pyomo.core.expr.numvalue import NumericValue
-from .constant import FUN_PROD, FUN_COST, RTS_VRS
+from .constant import CET_ADDI, FUN_PROD, FUN_COST, RTS_VRS
 from . import CNLSDDF, CQER
 from .utils import tools
 
@@ -26,7 +26,8 @@ class CQRDDF(CNLSDDF.CNLSDDF, CQER.CQR):
         # TODO(error/warning handling): Check the configuration of the model exist
         self.y, self.x, self.b, self.gy, self.gx, self.gb = tools.assert_valid_direciontal_data(
             y, x, b, gy, gx, gb)
-        self.tau, self.fun, self.rts = tau, fun, RTS_VRS
+        self.tau, self.fun = tools.validate_tau(tau), tools.validate_frontier(fun)
+        self.cet, self.rts, self.z = CET_ADDI, RTS_VRS, None
 
         # Initialize the CQRDDF model
         self.__model__ = ConcreteModel()

@@ -23,7 +23,7 @@ class wCNLS(CNLS.CNLS):
         """
         # TODO(error/warning handling): Check the configuration of the model exist
         super().__init__(y, x, z, cet, fun, rts)
-        self.w = tools.trans_list(tools.to_1d_list(w))
+        self.w = tools.validate_weights(w, self.y)
 
         self.__model__.objective.deactivate()
         self.__model__.weighted_objective = Objective(

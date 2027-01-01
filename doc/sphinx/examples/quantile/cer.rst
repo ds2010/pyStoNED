@@ -33,6 +33,9 @@ Example: Expectile estimation `[.ipynb] <https://colab.research.google.com/githu
     # import the GHG example data
     data = dataset.load_GHG_abatement_cost(x_select=['HRSN', 'CPNK', 'GHG'], y_select=['VALK'])
 
+    # Fit in units of each input maximum for better numerical conditioning.
+    data.x = data.x / data.x.max(axis=0)
+
     # calculate the expectile model
     model = CQER.CER(y=data.y, x=data.x, tau=0.5, z=None, cet=CET_ADDI, fun=FUN_PROD, rts=RTS_VRS)
     model.optimize(OPT_LOCAL)

@@ -104,7 +104,7 @@ RDF_DO = "DO"
 RDF_DO: Output distance function.
 """
 
-FUN_Categories = {
+RDF_Categories = {
     RDF_DI: "Input distance function",
     RDF_DO: "Output distance function"
 }

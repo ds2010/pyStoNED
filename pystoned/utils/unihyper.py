@@ -18,6 +18,8 @@ def gmin(x, yhat, rts):
         for i in range(len(A)):
             c = x[i, :]
             res = linprog(c, A_ub=A, b_ub=b, bounds=bounds, method='highs')
+            if not res.success:
+                raise RuntimeError(f"Frontier optimization failed at row {i}: {res.message}")
             gmin.append(res.fun)
 
     elif rts == RTS_CRS:
@@ -31,6 +33,11 @@ def gmin(x, yhat, rts):
         for i in range(len(A)):
             c = x[i, :]
             res = linprog(c, A_ub=A, b_ub=b, bounds=bounds, method='highs')
+            if not res.success:
+                raise RuntimeError(f"Frontier optimization failed at row {i}: {res.message}")
             gmin.append(res.fun)
+
+    else:
+        raise ValueError("rts must be 'crs' or 'vrs'.")
 
     return np.array(gmin)

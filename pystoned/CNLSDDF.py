@@ -1,12 +1,13 @@
 # import dependencies
 from pyomo.environ import ConcreteModel, Set, Var, Objective, minimize, Constraint
 from pyomo.core.expr.numvalue import NumericValue
-import pandas as pd
+
 import numpy as np
 
 from . import CNLS
 from .constant import CET_ADDI, FUN_COST, FUN_PROD, RTS_VRS, OPT_DEFAULT, OPT_LOCAL
 from .utils import tools
+from .utils._arrays import variable_array
 
 
 class CNLSDDF(CNLS.CNLS):
@@ -28,7 +29,8 @@ class CNLSDDF(CNLS.CNLS):
         # TODO(error/warning handling): Check the configuration of the model exist
         self.y, self.x, self.b, self.gy, self.gx, self.gb = tools.assert_valid_direciontal_data(
             y, x, b, gy, gx, gb)
-        self.fun, self.rts = fun, RTS_VRS
+        self.fun, self.rts = tools.validate_frontier(fun), RTS_VRS
+        self.cet, self.z = CET_ADDI, None
 
         # Initialize the CNLSDDF model
         self.__model__ = ConcreteModel()
@@ -76,9 +78,7 @@ class CNLSDDF(CNLS.CNLS):
             email (string): The email address for remote optimization. It will optimize locally if OPT_LOCAL is given.
             solver (string): The solver chosen for optimization. It will optimize with default solver if OPT_DEFAULT is given.
         """
-        # TODO(error/warning handling): Check problem status after optimization
-        self.problem_status, self.optimization_status = tools.optimize_model(
-            self.__model__, email, CET_ADDI, solver)
+        tools.solve_model(self, email, CET_ADDI, solver)
 
     def __regression_rule(self):
         """Return the proper regression constraint"""
@@ -152,6 +152,17 @@ class CNLSDDF(CNLS.CNLS):
 
         return afriat_rule
 
+    def get_frontier(self):
+        """Return one fitted gamma-weighted output per DMU, excluding the residual.
+
+        The fitted side is alpha + beta*x (+ delta*b). This also works for
+        CQRDDF and CERDDF, whose residual has the opposite sign to CNLSDDF.
+        """
+        frontier = self.get_alpha() + np.sum(self.get_beta() * self.x, axis=1)
+        if self.b is not None:
+            frontier += np.sum(self.get_delta() * self.b, axis=1)
+        return frontier
+
     def display_gamma(self):
         """Display gamma value"""
         tools.assert_optimized(self.optimization_status)
@@ -166,18 +177,10 @@ class CNLSDDF(CNLS.CNLS):
     def get_gamma(self):
         """Return gamma value by array"""
         tools.assert_optimized(self.optimization_status)
-        gamma = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.gamma),
-                                                           list(self.__model__.gamma[:, :].value))])
-        gamma = pd.DataFrame(gamma, columns=['Name', 'Key', 'Value'])
-        gamma = gamma.pivot(index='Name', columns='Key', values='Value')
-        return gamma.to_numpy()
+        return variable_array(self.__model__.gamma)
 
     def get_delta(self):
         """Return delta value by array"""
         tools.assert_optimized(self.optimization_status)
         tools.assert_undesirable_output(self.b)
-        delta = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.delta),
-                                                           list(self.__model__.delta[:, :].value))])
-        delta = pd.DataFrame(delta, columns=['Name', 'Key', 'Value'])
-        delta = delta.pivot(index='Name', columns='Key', values='Value')
-        return delta.to_numpy()
+        return variable_array(self.__model__.delta)

@@ -1,3 +1,7 @@
+"""Convex regression, frontier estimation and efficiency measurement."""
+
+__version__ = "0.7.6"
+
 from . import CNLS
 from . import CNLSDDF
 from . import CNLSG

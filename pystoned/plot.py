@@ -2,7 +2,8 @@
 import matplotlib.pyplot as plt
 import numpy as np
 from .utils import interpolation
-from .constant import FUN_PROD, FUN_COST, RED_MOM, RTS_VRS, RTS_CRS
+from .constant import RED_MOM, RTS_VRS, RTS_CRS
+from .StoNED import StoNED
 
 
 def plot2d(model, x_select=0, label_name="estimated function", fig_name=None, method=RED_MOM):
@@ -19,10 +20,10 @@ def plot2d(model, x_select=0, label_name="estimated function", fig_name=None, me
     if y.ndim != 1:
         print("Plot with mutiple y is unavailable now.")
         return False
-    if model.__class__.__name__ != "StoNED":
-        yhat = np.array(model.get_frontier()).T
+    if isinstance(model, StoNED):
+        yhat = np.asarray(model.get_stoned(method))
     else:
-        yhat = np.array(model.get_frontier(method)).T
+        yhat = np.asarray(model.get_frontier())
 
     data = (np.stack([x, y, yhat], axis=0)).T
 
@@ -37,12 +38,8 @@ def plot2d(model, x_select=0, label_name="estimated function", fig_name=None, me
     fl = ax.plot(x, f, color="r", label=label_name)
 
     # add legend
-    legend = plt.legend([dp, fl[0]],
-                        ['Data points', label_name],
-                        loc='upper left',
-                        ncol=1,
-                        fontsize=10,
-                        frameon=False)
+    plt.legend([dp, fl[0]], ['Data points', label_name], loc='upper left',
+               ncol=1, fontsize=10, frameon=False)
 
     # add x, y label
     ax.set_xlabel("Input $x$")
@@ -71,17 +68,20 @@ def plot3d(model, x_select_1=0, x_select_2=1, fig_name=None, line_transparent=Fa
     """
     x = np.array(model.x).T
     y = np.array(model.y).T
+    if len(x) != 2 or {x_select_1, x_select_2} != {0, 1}:
+        raise ValueError("plot3d requires two distinct inputs of a two-input model.")
     if model.rts == RTS_VRS:
         alpha, beta = model.get_alpha(), model.get_beta()
     elif model.rts == RTS_CRS:
-        alpha, beta = np.zeros((model.get_beta()).shape[0]), model.get_beta()
+        beta = model.get_beta()
+        alpha = np.zeros(beta.shape[0])
     if y.ndim != 1:
         print("Plot with mutiple y is unavailable now.")
         return False
 
     fig = plt.figure()
     ax = fig.add_subplot(projection='3d')
-    dp = ax.scatter(x[x_select_1], x[x_select_2], y, marker='.', s=10)
+    ax.scatter(x[x_select_1], x[x_select_2], y, marker='.', s=10)
 
     # Revise the Z-axis left side
     tmp_planes = ax.zaxis._PLANES
@@ -105,13 +105,10 @@ def plot3d(model, x_select_1=0, x_select_2=1, fig_name=None, line_transparent=Fa
     xlin2 = np.linspace(min(x[x_select_2]), max(x[x_select_2]), 30)
     XX, YY = np.meshgrid(xlin1, xlin2)
 
-    ZZ = np.zeros((len(XX), len(XX)))
-    for i in range(len(XX)):
-        for j in range(len(XX)):
-            ZZ[i, j] = interpolation.interpolation(alpha, beta,
-                                                   x=np.array(
-                                                       [XX[i, j], YY[i, j]], ndmin=2),
-                                                   fun=model.fun)
+    grid = np.empty((XX.size, 2))
+    grid[:, x_select_1] = XX.ravel()
+    grid[:, x_select_2] = YY.ravel()
+    ZZ = interpolation.interpolation(alpha, beta, grid, fun=model.fun).reshape(XX.shape)
 
     ax.plot_surface(XX, YY, ZZ, rstride=1, cstride=1, cmap='viridis',
                     edgecolor='none', alpha=0.5)

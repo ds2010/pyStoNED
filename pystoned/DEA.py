@@ -1,9 +1,10 @@
 # import dependencies
-from pyomo.environ import ConcreteModel, Set, Var, Objective, minimize, maximize, Constraint
+from pyomo.environ import (ConcreteModel, Set, Var, Objective, minimize, maximize,
+                           Constraint)
 import numpy as np
-import pandas as pd
 from .constant import CET_ADDI, ORIENT_IO, ORIENT_OO, RTS_VRS, RTS_CRS, OPT_DEFAULT, OPT_LOCAL
 from .utils import tools
+from .utils._arrays import variable_array
 
 
 class DEA:
@@ -23,9 +24,9 @@ class DEA:
         """
         # TODO(error/warning handling): Check the configuration of the model exist
         self.y, self.x = tools.assert_valid_mupltiple_y_data(y, x)
-        self.orient, self.rts = orient, rts
+        self.orient, self.rts = tools.validate_orientation(orient), tools.validate_rts(rts)
 
-        if type(yref) != type(None):
+        if yref is not None or xref is not None:
             self.yref, self.xref = tools.assert_valid_reference_data(
                 self.y, self.x, yref, xref)
         else:
@@ -102,10 +103,11 @@ class DEA:
         Args:
             email (string): The email address for remote optimization. It will optimize locally if OPT_LOCAL is given.
             solver (string): The solver chosen for optimization. It will optimize with default solver if OPT_DEFAULT is given.
+
+        Raises:
+            RuntimeError: If the solver reports a non-optimal termination.
         """
-        # TODO(error/warning handling): Check problem status after optimization
-        self.problem_status, self.optimization_status = tools.optimize_model(
-            self.__model__, email, CET_ADDI, solver)
+        tools.solve_model(self, email, CET_ADDI, solver)
 
     def display_status(self):
         """Display the status of problem"""
@@ -134,11 +136,7 @@ class DEA:
     def get_lamda(self):
         """Return lamda value by array"""
         tools.assert_optimized(self.optimization_status)
-        lamda = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.lamda),
-                                                           list(self.__model__.lamda[:, :].value))])
-        lamda = pd.DataFrame(lamda, columns=['Name', 'Key', 'Value'])
-        lamda = lamda.pivot(index='Name', columns='Key', values='Value')
-        return lamda.to_numpy()
+        return variable_array(self.__model__.lamda)
 
 
 class DDF(DEA):
@@ -162,9 +160,9 @@ class DDF(DEA):
 
         self.y, self.x, self.b, self.gy, self.gx, self.gb = tools.assert_valid_direciontal_data(
             y, x, b, gy, gx, gb)
-        self.rts = rts
+        self.rts = tools.validate_rts(rts)
 
-        if type(yref) != type(None):
+        if yref is not None or xref is not None or bref is not None:
             self.yref, self.xref, self.bref = tools.assert_valid_reference_data_with_bad_outputs(
                 self.y, self.x, self.b, yref, xref, bref)
         else:
@@ -245,9 +243,9 @@ class DUAL(DEA):
         self.__model__ = ConcreteModel()
 
         self.y, self.x = tools.assert_valid_mupltiple_y_data(y, x)
-        self.orient, self.rts = orient, rts
+        self.orient, self.rts = tools.validate_orientation(orient), tools.validate_rts(rts)
 
-        if type(yref) != type(None):
+        if yref is not None or xref is not None:
             self.yref, self.xref = tools.assert_valid_reference_data(
                 self.y, self.x, yref, xref)
         else:
@@ -332,6 +330,23 @@ class DUAL(DEA):
                 return sum(model.mu[o, k] * self.y[o][k] for k in model.K) == 1
             return second_rule
 
+    def get_theta(self):
+        """Return the dual efficiency as a vector, as in DEA.get_theta()."""
+        return self.get_efficiency().ravel()
+
+    def display_theta(self):
+        """Display the efficiency calculated from the dual multipliers."""
+        print(self.get_theta())
+
+    def get_lamda(self):
+        """Intensity variables exist only in the envelopment formulation."""
+        tools.assert_optimized(self.optimization_status)
+        raise NotImplementedError("DUAL has no intensity variables. Use DEA.get_lamda().")
+
+    def display_lamda(self):
+        """The dual formulation has no intensity variables to display."""
+        self.get_lamda()
+
     def display_mu(self):
         """Display mu value"""
         tools.assert_optimized(self.optimization_status)
@@ -351,20 +366,12 @@ class DUAL(DEA):
     def get_mu(self):
         """Return mu value by array"""
         tools.assert_optimized(self.optimization_status)
-        mu = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.mu),
-                                                        list(self.__model__.mu[:, :].value))])
-        mu = pd.DataFrame(mu, columns=['Name', 'Key', 'Value'])
-        mu = mu.pivot(index='Name', columns='Key', values='Value')
-        return mu.to_numpy()
+        return variable_array(self.__model__.mu)
 
     def get_nu(self):
         """Return nu value by array"""
         tools.assert_optimized(self.optimization_status)
-        nu = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.nu),
-                                                        list(self.__model__.nu[:, :].value))])
-        nu = pd.DataFrame(nu, columns=['Name', 'Key', 'Value'])
-        nu = nu.pivot(index='Name', columns='Key', values='Value')
-        return nu.to_numpy()
+        return variable_array(self.__model__.nu)
 
     def get_omega(self):
         """Return omega value by array"""

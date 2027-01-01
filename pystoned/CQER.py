@@ -2,10 +2,10 @@
 from pyomo.environ import ConcreteModel, Set, Var, Objective, minimize, Constraint, log
 from pyomo.core.expr.numvalue import NumericValue
 import numpy as np
-import pandas as pd
 
 from .constant import CET_ADDI, CET_MULT, FUN_PROD, FUN_COST, RTS_CRS, RTS_VRS, OPT_LOCAL, OPT_DEFAULT
 from .utils import tools, interpolation
+from .utils._arrays import variable_array
 
 
 class CQR:
@@ -26,7 +26,8 @@ class CQR:
         """
         # TODO(error/warning handling): Check the configuration of the model exist
         self.y, self.x, self.z = tools.assert_valid_basic_data(y, x, z)
-        self.tau, self.cet, self.fun, self.rts = tau, cet, fun, rts
+        self.tau, self.cet = tools.validate_tau(tau), cet
+        self.fun, self.rts = tools.validate_frontier(fun), tools.validate_rts(rts)
 
         # Initialize the CQR model
         self.__model__ = ConcreteModel()
@@ -89,9 +90,7 @@ class CQR:
             email (string): The email address for remote optimization. It will optimize locally if OPT_LOCAL is given.
             solver (string): The solver chosen for optimization. It will optimize with default solver if OPT_DEFAULT is given.
         """
-        # TODO(error/warning handling): Check problem status after optimization
-        self.problem_status, self.optimization_status = tools.optimize_model(
-            self.__model__, email, self.cet, solver)
+        tools.solve_model(self, email, self.cet, solver)
 
     def __objective_rule(self):
         """Return the proper objective function"""
@@ -287,11 +286,7 @@ class CQR:
     def get_beta(self):
         """Return beta value by array"""
         tools.assert_optimized(self.optimization_status)
-        beta = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.beta),
-                                                          list(self.__model__.beta[:, :].value))])
-        beta = pd.DataFrame(beta, columns=['Name', 'Key', 'Value'])
-        beta = beta.pivot(index='Name', columns='Key', values='Value')
-        return beta.to_numpy()
+        return variable_array(self.__model__.beta)
 
     def get_lamda(self):
         """Return beta value by array"""
@@ -336,7 +331,8 @@ class CQR:
         if self.rts == RTS_VRS:
             alpha,  beta = self.get_alpha(), self.get_beta()
         elif self.rts == RTS_CRS:
-            alpha, beta = np.zeros((self.get_beta()).shape[0]), self.get_beta()
+            beta = self.get_beta()
+            alpha = np.zeros(beta.shape[0])
         return interpolation.interpolation(alpha, beta, x_test, fun=self.fun)
 
 

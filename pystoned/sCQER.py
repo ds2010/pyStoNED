@@ -1,10 +1,10 @@
 # import dependencies
 from pyomo.environ import ConcreteModel, Set, Var, Objective, minimize, Constraint
 import numpy as np
-import pandas as pd
 
 from .constant import CET_ADDI, OPT_LOCAL, OPT_DEFAULT
 from .utils import tools
+from .utils._arrays import variable_array
 
 
 class sCQR:
@@ -21,9 +21,10 @@ class sCQR:
             C: interval (small positive value)
         """
         # TODO(error/warning handling): Check the configuration of the model exist
-        self.y, self.x = tools.to_1d_list(tools.trans_list(
-            y)), tools.to_2d_list(tools.trans_list(x))
-        self.tau = tools.to_1d_list(tools.trans_list(tau))
+        self.y, self.x, _ = tools.assert_valid_basic_data(y, x)
+        self.tau = [tools.validate_tau(t) for t in tools.as_vector(tau, "tau")]
+        if any(a >= b for a, b in zip(self.tau, self.tau[1:])):
+            raise ValueError("Simultaneous tau levels must be strictly increasing.")
         self.C, self.cet = C, CET_ADDI
 
         # Initialize the CQR model
@@ -68,9 +69,7 @@ class sCQR:
             email (string): The email address for remote optimization. It will optimize locally if OPT_LOCAL is given.
             solver (string): The solver chosen for optimization. It will optimize with default solver if OPT_DEFAULT is given.
         """
-        # TODO(error/warning handling): Check problem status after optimization
-        self.problem_status, self.optimization_status = tools.optimize_model(
-            self.__model__, email, self.cet, solver)
+        tools.solve_model(self, email, self.cet, solver)
 
     def __objective_rule(self):
         """Return the proper objective function"""
@@ -114,47 +113,23 @@ class sCQR:
     def get_alpha(self):
         """Return alpha value by array"""
         tools.assert_optimized(self.optimization_status)
-        alpha = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.alpha),
-                                                           list(self.__model__.alpha[:, :].value))])
-        alpha = pd.DataFrame(alpha, columns=['Name', 'Key', 'Value'])
-        alpha = alpha.pivot(index='Name', columns='Key', values='Value')
-        return alpha.to_numpy().T
+        return variable_array(self.__model__.alpha).T
 
     def get_beta(self):
         """Return beta value by array"""
         tools.assert_optimized(self.optimization_status)
-        beta = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.beta),
-                                                          list(self.__model__.beta[:, :, :].value))])
-        beta = pd.DataFrame(beta, columns=['tau', 'n', 'd', 'beta'])
-        betanew = []
-        for i in range(len(self.tau)):
-            beta_new = beta.loc[beta['tau'] == i]
-            del beta_new["tau"]
-            betanew.append(beta_new.pivot(
-                index='n', columns='d', values='beta').to_numpy())
-        return np.array(betanew).reshape(len(self.tau)*len(self.y), len(self.x[0]))
+        beta = variable_array(self.__model__.beta)
+        return beta.reshape(len(self.tau) * len(self.y), len(self.x[0]))
 
     def get_positive_residual(self):
         """Return positive residual value by array"""
         tools.assert_optimized(self.optimization_status)
-        residual_plus = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.epsilon_plus),
-                                                                   list(self.__model__.epsilon_plus[:, :].value))])
-        residual_plus = pd.DataFrame(residual_plus, columns=[
-                                     'Name', 'Key', 'Value'])
-        residual_plus = residual_plus.pivot(
-            index='Name', columns='Key', values='Value')
-        return residual_plus.to_numpy().T
+        return variable_array(self.__model__.epsilon_plus).T
 
     def get_negative_residual(self):
         """Return negative residual value by array"""
         tools.assert_optimized(self.optimization_status)
-        residual_minus = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.epsilon_minus),
-                                                                    list(self.__model__.epsilon_minus[:, :].value))])
-        residual_minus = pd.DataFrame(residual_minus, columns=[
-                                      'Name', 'Key', 'Value'])
-        residual_minus = residual_minus.pivot(
-            index='Name', columns='Key', values='Value')
-        return residual_minus.to_numpy().T
+        return variable_array(self.__model__.epsilon_minus).T
 
     def get_frontier(self):
         """Return estimated frontier value by array"""

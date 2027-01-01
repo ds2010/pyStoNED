@@ -47,7 +47,8 @@ def load_GHG_abatement_cost(year=None, x_select=['HRSN', 'CPNK'], y_select=['VAL
         [np.asanyarray(dataframe[selected]).T for selected in x_select])
     y = np.column_stack(
         [np.asanyarray(dataframe[selected]).T for selected in y_select])
-    if b_select != None:
+    b = None
+    if b_select is not None:
         b = np.column_stack(
             [np.asanyarray(dataframe[selected]).T for selected in b_select])
     return production_data(dmu, x, y, b)
@@ -71,7 +72,8 @@ def load_Finnish_electricity_firm(x_select=['Energy', 'Length', 'Customers'], y_
         [np.asanyarray(dataframe[selected]).T for selected in x_select])
     y = np.column_stack(
         [np.asanyarray(dataframe[selected]).T for selected in y_select])
-    if z_select != None:
+    z = None
+    if z_select is not None:
         z = np.column_stack(
             [np.asanyarray(dataframe[selected]).T for selected in z_select])
     return production_data(dmu, x, y, z=z)

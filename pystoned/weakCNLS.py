@@ -1,12 +1,11 @@
 # import dependencies
 from pyomo.environ import ConcreteModel, Set, Var, Objective, minimize, Constraint, log
 from pyomo.core.expr.numvalue import NumericValue
-import numpy as np
-import pandas as pd
 
 from . import CNLS
 from .constant import CET_ADDI, CET_MULT, FUN_PROD, FUN_COST, OPT_DEFAULT, RTS_CRS, RTS_VRS, OPT_LOCAL
 from .utils import tools
+from .utils._arrays import variable_array
 
 
 class weakCNLS(CNLS.CNLS):
@@ -27,7 +26,7 @@ class weakCNLS(CNLS.CNLS):
         """
         # TODO(error/warning handling): Check the configuration of the model exist
         self.y, self.x, self.b, self.z = tools.assert_valid_wp_data(y, x, b, z)
-        self.cet, self.fun, self.rts = cet, fun, rts
+        self.cet, self.fun, self.rts = cet, tools.validate_frontier(fun), tools.validate_rts(rts)
 
         # Initialize the CNLS model
         self.__model__ = ConcreteModel()
@@ -89,9 +88,7 @@ class weakCNLS(CNLS.CNLS):
             email (string): The email address for remote optimization. It will optimize locally if OPT_LOCAL is given.
             solver (string): The solver chosen for optimization. It will optimize with default solver if OPT_DEFAULT is given.
         """
-        # TODO(error/warning handling): Check problem status after optimization
-        self.problem_status, self.optimization_status = tools.optimize_model(
-            self.__model__, email, self.cet, solver)
+        tools.solve_model(self, email, self.cet, solver)
 
     def __regression_rule(self):
         """Return the proper regression constraint"""
@@ -258,8 +255,4 @@ class weakCNLS(CNLS.CNLS):
         """Return delta value by array"""
         tools.assert_optimized(self.optimization_status)
         tools.assert_undesirable_output(self.b)
-        delta = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.delta),
-                                                           list(self.__model__.delta[:, :].value))])
-        delta = pd.DataFrame(delta, columns=['Name', 'Key', 'Value'])
-        delta = delta.pivot(index='Name', columns='Key', values='Value')
-        return delta.to_numpy()
+        return variable_array(self.__model__.delta)

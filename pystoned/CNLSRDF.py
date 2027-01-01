@@ -2,11 +2,11 @@
 from pyomo.environ import ConcreteModel, Set, Var, Objective, minimize, Constraint, log
 from pyomo.core.expr.numvalue import NumericValue
 import numpy as np
-import pandas as pd
 
 from . import CNLS
 from .constant import CET_MULT, RDF_DI, RDF_DO, OPT_DEFAULT, RTS_CRS, RTS_VRS, OPT_LOCAL
 from .utils import tools
+from .utils._arrays import variable_array
 
 
 class CNLSRDF(CNLS.CNLS):
@@ -19,13 +19,17 @@ class CNLSRDF(CNLS.CNLS):
             y (float): output variable. 
             x (float): input variables.
             z (float, optional): control variables. Defaults to None.
-            cet (String, optional): CET_ADDI (additive composite error term) or CET_MULT (multiplicative composite error term). Defaults to CET_ADDI.
             rdf (String, optional): RDF_DI (input distance function) or RDF_DO (output distance function). Defaults to RDF_DI.
             rts (String, optional): RTS_VRS (variable returns to scale) or RTS_CRS (constant returns to scale). Defaults to RTS_VRS.
         """
         # TODO(error/warning handling): Check the configuration of the model exist
         self.y, self.x, self.z = tools.assert_valid_mupltiple_x_y_data(y, x, z)
-        self.rdf, self.rts = rdf, rts
+        self.rdf, self.rts = rdf, tools.validate_rts(rts)
+        if rdf not in (RDF_DI, RDF_DO):
+            raise ValueError("rdf must be 'DI' or 'DO'.")
+        radial = self.x if rdf == RDF_DI else self.y
+        if np.any(np.asarray(radial) <= 0):
+            raise ValueError("Radially normalized variables must be positive.")
 
         # rescale the input/output variables
         if self.rdf == RDF_DI:
@@ -101,9 +105,7 @@ class CNLSRDF(CNLS.CNLS):
             email (string): The email address for remote optimization. It will optimize locally if OPT_LOCAL is given.
             solver (string): The solver chosen for optimization. It will optimize with default solver if OPT_DEFAULT is given.
         """
-        # TODO(error/warning handling): Check problem status after optimization
-        self.problem_status, self.optimization_status = tools.optimize_model(
-            self.__model__, email, CET_MULT, solver)
+        tools.solve_model(self, email, CET_MULT, solver)
 
     def __regression_rule(self):
         """Return the proper regression constraint"""
@@ -269,11 +271,7 @@ class CNLSRDF(CNLS.CNLS):
     def get_gamma(self):
         """Return gamma value by array"""
         tools.assert_optimized(self.optimization_status)
-        gamma = np.asarray([i + tuple([j]) for i, j in zip(list(self.__model__.gamma),
-                                                           list(self.__model__.gamma[:, :].value))])
-        gamma = pd.DataFrame(gamma, columns=['Name', 'Key', 'Value'])
-        gamma = gamma.pivot(index='Name', columns='Key', values='Value')
-        return gamma.to_numpy()
+        return variable_array(self.__model__.gamma)
 
     def display_kappa(self):
         """Display kappa value"""
@@ -283,8 +281,17 @@ class CNLSRDF(CNLS.CNLS):
     def get_kappa(self):
         """Return kappa value by array"""
         tools.assert_optimized(self.optimization_status)
-        kappa = list(self.__model__.kappa[:].value)
+        kappa = [v.value for v in self.__model__.kappa.values()]
         return np.asarray(kappa)
+
+    def get_frontier(self):
+        """Return the fitted radial distance, one value per DMU."""
+        return self.get_chi()
+
+    def get_predict(self, x_test):
+        """An input-only interpolation is undefined for a radial distance."""
+        tools.assert_optimized(self.optimization_status)
+        raise NotImplementedError("Radial distance requires x and y. Use get_chi() for fitted data.")
 
     def get_chi(self):
         """Return estimated radial distance function by array"""

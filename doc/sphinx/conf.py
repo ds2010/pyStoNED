@@ -13,12 +13,13 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.abspath('../../'))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
+from pystoned import __version__
 
 # -- Project information -----------------------------------------------------
 
 project = u'pyStoNED'
-copyright = u'2020-2025, The pyStoNED authors'
+copyright = u'2020-2027, The pyStoNED authors'
 author = u'Sheng Dai, Yu-Hsueh Fang, Chia-Yen Lee, Timo Kuosmanen'
 
 # The version info for the project you're documenting, acts as replacement for
@@ -26,9 +27,9 @@ author = u'Sheng Dai, Yu-Hsueh Fang, Chia-Yen Lee, Timo Kuosmanen'
 # built documents.
 #
 # The short X.Y version.
-version = '0.7'
+version = '.'.join(__version__.split('.')[:2])
 # The full version, including alpha/beta/rc tags.
-release = '0.7.5'
+release = __version__
 
 # -- General configuration ---------------------------------------------------
 

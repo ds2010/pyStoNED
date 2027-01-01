@@ -17,9 +17,8 @@ class StoNED:
         """
         self.model, self.x = model, model.x
 
-        # If the model is a directional distance based, set cet to CET_ADDI
+        # Project multiple outputs onto the estimated output coefficients.
         if hasattr(self.model, 'gx'):
-            self.model.cet = CET_ADDI
             self.y = np.diag(np.tensordot(
                 self.model.y, self.model.get_gamma(), axes=([1], [1])))
         else:
@@ -49,6 +48,8 @@ class StoNED:
         calculate sigma_u, sigma_v, mu, and epsilon value
         """
         tools.assert_optimized(self.model.optimization_status)
+        if method not in (RED_MOM, RED_QLE):
+            raise ValueError("This method requires MOM or QLE variance estimates.")
         self.get_unconditional_expected_inefficiency(method)
         sigma = self.sigma_u * self.sigma_v / sqrt(self.sigma_u ** 2 +
                                                    self.sigma_v ** 2)
@@ -114,6 +115,7 @@ class StoNED:
             Returns:
                 float: -logl, negative value of log likelihood
             """
+            lamda = lamda[0]  # BFGS supplies a one-element vector.
             # sigma Eq. (3.26) in Johnson and Kuosmanen (2015)
             sigma = np.sqrt(
                 np.mean(eps ** 2) / (1 - 2 * lamda ** 2 / (pi * (1 + lamda ** 2))))
@@ -130,19 +132,18 @@ class StoNED:
             return -(-len(epsilon) * log(sigma) + np.sum(np.log(pn)) -
                      0.5 * np.sum(epsilon ** 2) / sigma ** 2)
 
-        if self.model.fun == FUN_PROD:
-            lamda = opt.minimize(__quassi_likelihood_estimation,
-                                 1.0,
-                                 residual,
-                                 method='BFGS').x[0]
-        elif self.model.fun == FUN_COST:
-            lamda = opt.minimize(__quassi_likelihood_estimation,
-                                 1.0,
-                                 -residual,
-                                 method='BFGS').x[0]
-        else:
-            # TODO(error/warning handling): Raise error while undefined fun
-            return False
+        if self.model.fun not in (FUN_PROD, FUN_COST):
+            raise ValueError("Undefined model parameters.")
+        eps = residual if self.model.fun == FUN_PROD else -residual
+        if not np.any(eps):
+            raise ValueError("QLE requires nonzero residual variance.")
+        result = opt.minimize(__quassi_likelihood_estimation, 1.0, args=(eps,), method='BFGS')
+        lamda = result.x[0]
+        if not result.success or not np.isfinite(lamda) or not np.isfinite(result.fun):
+            raise RuntimeError(f"QLE optimization failed: {result.message}")
+        if lamda < 0:
+            raise RuntimeError("QLE estimated a negative sigma_u / sigma_v ratio. "
+                               "Check the frontier orientation and residual distribution.")
         # use estimate of lambda to calculate sigma Eq. (3.26) in Johnson and Kuosmanen (2015)
         sigma = sqrt(np.mean(residual ** 2) /
                      (1 - (2 * lamda ** 2) / (pi * (1 + lamda ** 2))))
@@ -206,6 +207,8 @@ class StoNED:
         Calculate the StoNED frontier
         """
         tools.assert_optimized(self.model.optimization_status)
+        if method not in (RED_MOM, RED_QLE):
+            raise ValueError("This method requires MOM or QLE variance estimates.")
         self.get_unconditional_expected_inefficiency(method)
 
         gmin = unihyper.gmin(self.x, self.model.get_frontier(), self.model.rts)
